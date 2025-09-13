@@ -5,6 +5,7 @@ use App\Models\Asistencia;
 use App\Models\Grupo;
 use App\Models\Matricula;
 use App\Models\Persona;
+use App\Models\QrLog;
 
 class AsistenciaController extends BaseController
 {
@@ -28,17 +29,14 @@ class AsistenciaController extends BaseController
         return view('asistencias/listar', $data);
     }
 
-    /**
-     * Mostrar formulario para tomar asistencia.
-     * Acepta $idgrupo por URL o por GET (por seguridad).
-     */
+
     public function tomar($idgrupo = null)
     {
-        // Prioriza parámetro de función, si no viene tomar de GET
+
         $idgrupo = $idgrupo ?? $this->request->getGet('idgrupo');
 
         if (empty($idgrupo)) {
-            // Si no hay grupo, redirigimos al listado con mensaje
+           
             return redirect()->to(base_url('asistencias/listar'))
                              ->with('error', 'Seleccione un grupo para tomar asistencia.');
         }
@@ -48,14 +46,13 @@ class AsistenciaController extends BaseController
 
         $fecha = $this->request->getGet('fecha') ?? date('Y-m-d');
 
-        // info del grupo
+
         $grupo = $grupoModel->find((int)$idgrupo);
         if (!$grupo) {
             return redirect()->to(base_url('asistencias/listar'))
                              ->with('error', 'Grupo no encontrado.');
         }
 
-        // alumnos matriculados en el grupo (activos)
         $alumnos = $matriculaModel
             ->select('matriculas.idmatricula, personas.nombres, personas.apepaterno, personas.apematerno')
             ->join('personas', 'personas.idpersona = matriculas.idalumno')
@@ -74,31 +71,26 @@ class AsistenciaController extends BaseController
         return view('asistencias/tomar', $data);
     }
 
-    /**
-     * Guardar asistencia. No requiere $idgrupo en la firma:
-     * toma idgrupo de POST (form), o redirige si falta.
-     */
+
     public function guardar()
     {
         $asistenciaModel = new Asistencia();
 
-        // fecha y idgrupo vienen desde el formulario
+
         $fecha   = $this->request->getPost('fecha') ?? date('Y-m-d');
         $idgrupo = $this->request->getPost('idgrupo') ?? $this->request->getPost('grupo') ?? '';
 
-        // Soportar dos formatos de envío:
-        // 1) nombre="asistencias[0][idmatricula]" etc.  -> POST['asistencias'] is array of rows
-        // 2) nombre="estado[<idmatricula>]" etc.       -> POST['estado'] keyed by idmatricula
-        $rows_by_index = $this->request->getPost('asistencias');
-        $estados_by_id = $this->request->getPost('estado');      // opcional
-        $hentrada_by_id = $this->request->getPost('hentrada');  // opcional (if used)
-        $hsalida_by_id  = $this->request->getPost('hsalida');   // opcional
-        $metodo_by_id   = $this->request->getPost('metodo');    // opcional
 
-        // Caso A: filas indexadas (array de filas)
+        $rows_by_index = $this->request->getPost('asistencias');
+        $estados_by_id = $this->request->getPost('estado');     
+        $hentrada_by_id = $this->request->getPost('hentrada');  
+        $hsalida_by_id  = $this->request->getPost('hsalida');   
+        $metodo_by_id   = $this->request->getPost('metodo');   
+
+        
         if (!empty($rows_by_index) && is_array($rows_by_index)) {
             foreach ($rows_by_index as $row) {
-                // row puede tener idmatricula, estado, hentrada, hsalida, mintardanza, metodo
+               
                 $idmatricula = (int) ($row['idmatricula'] ?? 0);
                 if ($idmatricula <= 0) continue;
 
@@ -112,7 +104,7 @@ class AsistenciaController extends BaseController
                     'metodo'      => $row['metodo'] ?? 'Manual',
                 ];
 
-                // upsert según unique (idmatricula, fecha)
+                
                 $exist = $asistenciaModel->where('idmatricula', $idmatricula)->where('fecha', $fecha)->first();
                 if ($exist) {
                     $asistenciaModel->update($exist['idasistencia'], $data);
@@ -121,7 +113,7 @@ class AsistenciaController extends BaseController
                 }
             }
         }
-        // Caso B: inputs por id (estado[idmatricula], hentrada[idmatricula], ...)
+        
         elseif (!empty($estados_by_id) && is_array($estados_by_id)) {
             foreach ($estados_by_id as $idmatricula => $estado) {
                 $idmatricula = (int)$idmatricula;
@@ -160,4 +152,30 @@ class AsistenciaController extends BaseController
         $redir = base_url("asistencias/listar?fecha={$fecha}") . ($idgrupo ? "&idgrupo={$idgrupo}" : "");
         return redirect()->to($redir)->with('success', 'Asistencia guardada correctamente.');
     }
+
+        public function registrarPorQR($codigo_qr)
+{
+    $fecha = date('Y-m-d');
+    $hora  = date('H:i:s');
+
+    $idgrupoActual = $this->request->getGet('idgrupo');
+
+    $matriculaModel  = new Matricula();
+    $asistenciaModel = new Asistencia();
+    $qrLogModel      = new QrLog();
+
+    $matricula = $matriculaModel->where('codigo_qr', $codigo_qr)->first();
+
+    if (!$matricula) {
+        return $this->response->setStatusCode(404)->setBody(" QR inválido");
+    }
+
+    if ($idgrupoActual && $matricula['idgrupo'] != $idgrupoActual) {
+        return $this->response->setStatusCode(403)->setBody(" Este alumno no pertenece a este grupo.");
+    }
+
+   
+}
+
+
 }

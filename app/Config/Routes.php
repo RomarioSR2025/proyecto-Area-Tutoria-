@@ -41,6 +41,8 @@ $routes->post('matriculas/guardar', 'MatriculaController::guardar');
 $routes->get('matriculas/editar/(:num)', 'MatriculaController::editar/$1');
 $routes->post('matriculas/actualizar/(:num)', 'MatriculaController::actualizar/$1');
 $routes->get('matriculas/borrar/(:num)', 'MatriculaController::borrar/$1');
+$routes->get('matriculas/carnet/(:num)', 'MatriculaController::carnet/$1');
+
 
 $routes->get('asistencias/listar', 'AsistenciaController::listar');
 $routes->get('asistencias/tomar/(:num)', 'AsistenciaController::tomar/$1'); 

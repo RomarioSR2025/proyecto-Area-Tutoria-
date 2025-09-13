@@ -5,7 +5,7 @@
     <h4>Listado de Asistencias</h4>
   </div>
 
-<!-- 🔍 Filtros -->
+
 <form action="<?= base_url('asistencias/listar'); ?>" method="get" class="row g-2 mb-3">
   <div class="col-md-3">
     <input type="date" name="fecha" class="form-control" 
@@ -26,7 +26,7 @@
     <button type="submit" class="btn btn-outline-secondary w-100">Filtrar</button>
   </div>
 
-  <!-- ✅ Botón para tomar asistencia si hay grupo seleccionado -->
+ 
   <div class="col-md-3">
     <?php if (!empty($filtros['idgrupo'])): ?>
       <a href="<?= base_url('asistencias/tomar/'.$filtros['idgrupo'].'?fecha='.($filtros['fecha'] ?? date('Y-m-d'))); ?>"
@@ -37,7 +37,7 @@
   </div>
 </form>
 
-  <!-- 📋 Tabla -->
+  
   <table class="table table-bordered table-striped">
     <thead class="table-dark">
       <tr>

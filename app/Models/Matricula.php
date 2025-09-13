@@ -17,13 +17,13 @@ class Matricula extends Model
         'parentesco',
         'anio_escolar',
         'turno',
-        'codigo_qr'
+        'codigo_qr' 
     ];
 
     protected $returnType   = 'array';
     protected $useTimestamps = false;
 
-    // 🔹 Método para traer matrículas con detalles
+    
     public function getMatriculasConDetalles()
     {
         return $this->select("
@@ -38,14 +38,5 @@ class Matricula extends Model
             ->orderBy('matriculas.idmatricula', 'ASC')
             ->findAll();
     }
-
-    public function getAlumnosPorGrupo($idgrupo)
-    {
-    return $this->select('matriculas.idmatricula, 
-                          CONCAT(p.nombres, " ", p.apepaterno, " ", p.apematerno) as alumno')
-                ->join('personas p', 'p.idpersona = matriculas.idalumno')
-                ->where('matriculas.idgrupo', $idgrupo)
-                ->where('matriculas.estado', 'Activo')
-                ->findAll();
-    }
 }
+

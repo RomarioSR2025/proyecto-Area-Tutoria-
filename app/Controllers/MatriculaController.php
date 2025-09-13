@@ -4,102 +4,185 @@ namespace App\Controllers;
 use App\Models\Matricula;
 use App\Models\Persona;
 use App\Models\Grupo;
+use Dompdf\Dompdf;
+use Dompdf\Options;
+use BaconQrCode\Renderer\ImageRenderer;
+use BaconQrCode\Renderer\RendererStyle\RendererStyle;
+use BaconQrCode\Renderer\Image\SvgImageBackEnd;
+use BaconQrCode\Writer;
 
 class MatriculaController extends BaseController
 {
+    protected $matriculaModel;
+    protected $personaModel;
+    protected $grupoModel;
+
+    public function __construct()
+    {
+        $this->matriculaModel = new Matricula();
+        $this->personaModel = new Persona();
+        $this->grupoModel = new Grupo();
+    }
+
     public function listar()
     {
-    $model = new Matricula();
-    $grupoModel = new Grupo();
+        $data = [
+            'matriculas' => $this->matriculaModel->getMatriculasConDetalles(),
+            'grupos'     => $this->grupoModel->getGruposConCalendarizacion(),
+            'header'     => view('layouts/header'),
+            'footer'     => view('layouts/footer')
+        ];
 
-    $data['matriculas'] = $model->getMatriculasConDetalles();
-    $data['grupos']     = $grupoModel->getGruposConCalendarizacion();
-
-    $data['header'] = view('layouts/header');
-    $data['footer'] = view('layouts/footer');
-
-    return view('matriculas/listar', $data);
+        return view('matriculas/listar', $data);
     }
 
     public function crear()
     {
-    $personaModel = new Persona();
-    $grupoModel   = new Grupo();
+        $personas = $this->personaModel->findAll();
 
-    $data['alumnos']    = $personaModel->findAll();
-    $data['apoderados'] = $personaModel->findAll();
-    $data['grupos']     = $grupoModel->getGruposConCalendarizacion();
+        $data = [
+            'alumnos'    => $personas,
+            'apoderados' => $personas,
+            'grupos'     => $this->grupoModel->getGruposConCalendarizacion(),
+            'header'     => view('layouts/header'),
+            'footer'     => view('layouts/footer')
+        ];
 
-    $data['header'] = view('layouts/header');
-    $data['footer'] = view('layouts/footer');
-
-    return view('matriculas/crear', $data);
+        return view('matriculas/crear', $data);
     }
 
     public function guardar()
     {
-        $model = new Matricula();
+        $post = $this->request->getPost();
+
+        if (empty($post['idalumno']) || empty($post['idgrupo']) || empty($post['idapoderado'])) {
+            return redirect()->back()->with('error', 'Datos obligatorios incompletos.');
+        }
+
+        $alumno = $this->personaModel->find($post['idalumno']);
+        $apoderado = $this->personaModel->find($post['idapoderado']);
+        $grupo = $this->grupoModel->find($post['idgrupo']);
+
+        if (!$alumno || !$apoderado || !$grupo) {
+            return redirect()->back()->with('error', 'Alumno, Apoderado o Grupo no encontrados.');
+        }
+
+        $qrContent = sprintf(
+            "Alumno: %s %s %s\nApoderado: %s %s %s\nGrupo: %s %s - %s (%s)\nAño Escolar: %s\nTurno: %s\nEstado: %s",
+            $alumno['nombres'], $alumno['apepaterno'], $alumno['apematerno'],
+            $apoderado['nombres'], $apoderado['apepaterno'], $apoderado['apematerno'],
+            $grupo['grado'], $grupo['seccion'], $grupo['nivel'], $grupo['alectivo'],
+            $post['anio_escolar'], $post['turno'], $post['estado']
+        );
+
+        $uploadDir = FCPATH . 'uploads/qr/';
+        if (!is_dir($uploadDir) && !mkdir($uploadDir, 0755, true) && !is_dir($uploadDir)) {
+            return redirect()->back()->with('error', 'No se pudo crear el directorio para QR.');
+        }
+
+        $qrFileName = 'qr_' . time() . '_' . bin2hex(random_bytes(4)) . '.svg';
+        $qrPath = $uploadDir . $qrFileName;
+        $qrUrl = 'uploads/qr/' . $qrFileName;
+
+        try {
+            $renderer = new ImageRenderer(
+                new RendererStyle(300),
+                new SvgImageBackEnd()
+            );
+            $writer = new Writer($renderer);
+            $writer->writeFile($qrContent, $qrPath);
+        } catch (\Throwable $e) {
+            log_message('error', 'Error generando QR: ' . $e->getMessage());
+            return redirect()->back()->with('error', 'No se pudo generar el QR.');
+        }
 
         $data = [
-            'idalumno'      => $this->request->getPost('idalumno'),
-            'idgrupo'       => $this->request->getPost('idgrupo'),
-            'fechamatricula'=> $this->request->getPost('fechamatricula'),
-            'estado'        => $this->request->getPost('estado'),
-            'idapoderado'   => $this->request->getPost('idapoderado'),
-            'parentesco'    => $this->request->getPost('parentesco'),
-            'anio_escolar'  => $this->request->getPost('anio_escolar'),
-            'turno'         => $this->request->getPost('turno'),
-            'codigo_qr'     => uniqid('QR-'), // ⚡ genera un código QR único
+            'idalumno'      => $post['idalumno'],
+            'idgrupo'       => $post['idgrupo'],
+            'fechamatricula'=> $post['fechamatricula'] ?? date('Y-m-d'),
+            'estado'        => $post['estado'] ?? 'activo',
+            'idapoderado'   => $post['idapoderado'],
+            'parentesco'    => $post['parentesco'] ?? '',
+            'anio_escolar'  => $post['anio_escolar'] ?? '',
+            'turno'         => $post['turno'] ?? '',
+            'codigo_qr'     => $qrUrl,
         ];
 
-        $model->insert($data);
-        return redirect()->to(base_url('matriculas/listar'))->with('success', 'Matrícula registrada.');
+        $this->matriculaModel->insert($data);
+
+        return redirect()->to(base_url('matriculas/listar'))
+                         ->with('success', 'Matrícula registrada con QR.');
     }
 
-   public function editar($id)
+    public function carnet($id)
     {
-    $model = new Matricula();
-    $personaModel = new Persona();
-    $grupoModel   = new Grupo();
+        $matricula = $this->matriculaModel->find($id);
 
-    $data['matricula']  = $model->find($id);
-    $data['alumnos']    = $personaModel->findAll();
-    $data['apoderados'] = $personaModel->findAll();
-    $data['grupos']     = $grupoModel->getGruposConCalendarizacion();
+        if (!$matricula) {
+            return redirect()->to(base_url('matriculas/listar'))
+                             ->with('error', 'Matrícula no encontrada.');
+        }
 
-    if (!$data['matricula']) {
-        return redirect()->to(base_url('matriculas/listar'))->with('error', 'No encontrada.');
-    }
+        $alumno = $this->personaModel->find($matricula['idalumno']);
+        $grupo = $this->grupoModel->find($matricula['idgrupo']);
+        $qrPath = base_url($matricula['codigo_qr']);
 
-    $data['header'] = view('layouts/header');
-    $data['footer'] = view('layouts/footer');
+        $html = '
+        <style>
+            .carnet {
+                width: 350px;
+                height: 180px;
+                border: 2px solid #000;
+                border-radius: 10px;
+                font-family: Arial, sans-serif;
+                padding: 10px;
+                background: #f7f7f7;
+                position: relative;
+            }
+            .carnet h3 {
+                margin: 0 0 10px 0;
+                text-align: center;
+                font-size: 18px;
+                color: #d40000;
+            }
+            .info {
+                font-size: 14px;
+                margin-bottom: 15px;
+            }
+            .info b {
+                color: #333;
+            }
+            .qr {
+                text-align: center;
+            }
+            .qr img {
+                width: 100px;
+                height: 100px;
+                margin-top: 10px;
+            }
+        </style>
+        <div class="carnet">
+            <h3>UNIDAD EDUCATIVA<br>CARNET ESCOLAR</h3>
+            <div class="info">
+                <b>Nombre:</b> ' . esc($alumno['nombres']) . ' ' . esc($alumno['apepaterno']) . ' ' . esc($alumno['apematerno']) . '<br>
+                <b>Grupo:</b> ' . esc($grupo['grado']) . ' ' . esc($grupo['seccion']) . ' - ' . esc($grupo['nivel']) . '<br>
+                <b>Año Escolar:</b> ' . esc($matricula['anio_escolar']) . '<br>
+                <b>Turno:</b> ' . esc($matricula['turno']) . '<br>
+                <b>Estado:</b> ' . esc($matricula['estado']) . '
+            </div>
+            <div class="qr">
+                <img src="' . $qrPath . '" alt="QR del estudiante" />
+            </div>
+        </div>';
 
-    return view('matriculas/editar', $data);
-    }
+        $options = new Options();
+        $options->set('isRemoteEnabled', true);
 
-    public function actualizar($id)
-    {
-        $model = new Matricula();
-
-        $data = [
-            'idalumno'      => $this->request->getPost('idalumno'),
-            'idgrupo'       => $this->request->getPost('idgrupo'),
-            'fechamatricula'=> $this->request->getPost('fechamatricula'),
-            'estado'        => $this->request->getPost('estado'),
-            'idapoderado'   => $this->request->getPost('idapoderado'),
-            'parentesco'    => $this->request->getPost('parentesco'),
-            'anio_escolar'  => $this->request->getPost('anio_escolar'),
-            'turno'         => $this->request->getPost('turno'),
-        ];
-
-        $model->update($id, $data);
-        return redirect()->to(base_url('matriculas/listar'))->with('success', 'Matrícula actualizada.');
-    }
-
-    public function borrar($id)
-    {
-        $model = new Matricula();
-        $model->delete($id);
-        return redirect()->to(base_url('matriculas/listar'))->with('success', 'Matrícula eliminada.');
+        $dompdf = new Dompdf($options);
+        $dompdf->loadHtml($html);
+        $dompdf->setPaper('A6', 'landscape');
+        $dompdf->render();
+        $dompdf->stream("Carnet_Alumno_" . $alumno['nombres'] . ".pdf", ["Attachment" => true]);
     }
 }
+
